@@ -1280,6 +1280,55 @@ public:
   bool CompleteMissingField(FieldDef *absent_field, const StructDef &struct_def, size_t& fieldn_outer, int32_t lastFieldCount);
   FLATBUFFERS_CHECKED_ERROR ParseDynamic(Value &val, FieldDef *field, size_t fieldn, const StructDef *struct_def_inner, const char *typeName);
 
+  // The schema files whose definitions use those of the given files, directly
+  // or through definitions of other files. RemoveSchemaFiles removes the given
+  // files only together with these.
+  std::set<std::string> FindDependentSchemaFiles(
+      const std::set<std::string> &files) const;
+  // Removes the definitions the given schema files declared, and forgets the
+  // files so they can be parsed again. While a definition of another file uses
+  // one of them, it changes nothing and returns false. Files are matched by
+  // exact name against Definition::file; a name the parser does not know
+  // removes nothing and still returns true. The files' namespaces, attribute
+  // declarations, file_identifier, file_extension and native includes stay,
+  // unlike after a failed Parse; nothing dangles, as namespaces are shared and
+  // never freed.
+  bool RemoveSchemaFiles(const std::set<std::string> &files);
+
+private:
+  // What a Parse can change, to undo a failed one. Definitions it added come
+  // after the counts here.
+  struct DefinitionCheckpoint {
+    size_t types;
+    size_t structs;
+    size_t enums;
+    size_t services;
+    size_t namespaces;
+    size_t native_included_files;
+    Namespace *current_namespace;
+    StructDef *root_struct_def;
+    std::string file_identifier;
+    std::string file_extension;
+    std::map<uint64_t, std::string> included_files;
+    std::map<std::string, std::set<IncludedFile>> files_included_per_file;
+    std::map<std::string, std::set<uint64_t>> file_hashes;
+    std::map<std::string, bool> known_attributes;
+    uint64_t advanced_features;
+    bool uses_flexbuffers;
+  };
+  // Parse rolls back to a checkpoint when it fails, so the schemas already
+  // parsed keep working and the file can be parsed again once it is fixed. In
+  // proto mode, a failed parse's extend additions to an existing message and
+  // its rewrites of predeclared structs into enums are not undone.
+  DefinitionCheckpoint MakeCheckpoint() const;
+  void RollBack(const DefinitionCheckpoint &checkpoint);
+
+  // Each file parsed, with its keys in included_files_, which RemoveSchemaFiles
+  // erases. A key hashes the contents the file had. Those can change on disk
+  // while the file's types stay, as removing them can be refused, so a file
+  // read again with new contents has a key for each.
+  std::map<std::string, std::set<uint64_t>> file_hashes_;
+
 #endif // defined(NOS_CUSTOM_FLATBUFFERS) && NOS_CUSTOM_FLATBUFFERS  // clang-format on
 };
 
